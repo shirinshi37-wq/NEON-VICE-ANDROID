@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>NEON VICE</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#090515;color:white;font-family:Arial,sans-serif;overflow:hidden;touch-action:none}
+canvas{display:block;width:100vw;height:100vh}
+#logo{position:absolute;top:15px;left:20px;font-weight:900;font-style:italic;font-size:24px;color:#ff42ba;letter-spacing:3px;text-shadow:0 0 12px #ff0088}
+#tag{font-size:9px;letter-spacing:3px;color:#65edff}
+#speed{position:absolute;right:20px;top:15px;font-size:30px;color:#65edff;text-align:right;font-weight:bold}
+#speed small{display:block;font-size:10px}
+#controls{position:absolute;bottom:15px;width:100%;display:flex;justify-content:space-between;padding:0 20px;pointer-events:none}
+.group{display:flex;gap:8px;align-items:end;pointer-events:auto}
+button{width:58px;height:58px;background:#121127bb;color:white;border:1px solid #54edff;border-radius:12px;font-size:21px;touch-action:none}
+button.active{background:#ff1688}
+#gas{height:85px;border-color:#ff42ba}
+#drift{font-size:10px;width:50px}
+#reset{position:absolute;right:20px;top:75px;width:42px;height:42px}
+#status{position:absolute;top:70px;left:20px;font-size:10px;color:#aaa}
+</style>
+</head>
+<body>
+<div id="logo">NEON VICE<div id="tag">OWN THE NEON STREETS</div></div>
+<div id="status">FREE ROAM · PROTOTYPE</div>
+<div id="speed"><span id="speedValue">0</span><small>KM/H</small></div>
+<button id="reset">↻</button>
+<div id="controls">
+<div class="group"><button id="left">◀</button><button id="right">▶</button><button id="drift">DRIFT</button></div>
+<div class="group"><button id="brake">▼</button><button id="gas">▲</button></div>
+</div>
+<script>
+const canvas=document.createElement('canvas');
+document.body.prepend(canvas);
+const ctx=canvas.getContext('2d');
+const input={left:false,right:false,gas:false,brake:false,drift:false};
+for(const key of Object.keys(input)){
+ const el=document.getElementById(key);
+ const set=v=>{input[key]=v;el.classList.toggle('active',v)};
+ el.addEventListener('pointerdown',e=>{e.preventDefault();el.setPointerCapture(e.pointerId);set(true)});
+ el.addEventListener('pointerup',()=>set(false));
+ el.addEventListener('pointercancel',()=>set(false));
+ el.addEventListener('lostpointercapture',()=>set(false));
+}
+const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',ArrowDown:'brake',Space:'drift'};
+addEventListener('keydown',e=>{if(keys[e.code]){e.preventDefault();input[keys[e.code]]=true}});
+addEventListener('keyup',e=>{if(keys[e.code])input[keys[e.code]]=false});
+let car={x:0,y:0,angle:0,vx:0,vy:0};
+const spacing=200,road=74;
+const mod=(n,m)=>(n%m+m)%m;
+function roadDistance(n){return Math.abs(mod(n+spacing/2,spacing)-spacing/2)}
+function reset(){car={x:0,y:0,angle:0,vx:0,vy:0}}
+document.getElementById('reset').onclick=reset;
+let last=performance.now();
+function frame(now){
+ const dt=Math.min((now-last)/1000,.033);last=now;
+ const forward=car.vx*Math.sin(car.angle)-car.vy*Math.cos(car.angle);
+ let next=forward+(input.gas?220:0)*dt-(input.brake?240:0)*dt;
+ if(!input.gas&&!input.brake)next*=Math.pow(.98,dt*60);
+ next=Math.max(-90,Math.min(300,next));
+ const steer=(input.right?1:0)-(input.left?1:0);
+ car.angle+=steer*Math.min(1,Math.abs(next)/55)*dt*2.3*(next<0?-1:1);
+ const tx=Math.sin(car.angle)*next,ty=-Math.cos(car.angle)*next;
+ const grip=input.drift?2:10;
+ const blend=1-Math.exp(-grip*dt);
+ car.vx+=(tx-car.vx)*blend;car.vy+=(ty-car.vy)*blend;
+ const nx=car.x+car.vx*dt,ny=car.y+car.vy*dt;
+ if(roadDistance(nx)<road/2-7||roadDistance(ny)<road/2-7){car.x=nx;car.y=ny}
+ else{car.vx*=-.15;car.vy*=-.15}
+ document.getElementById('speedValue').textContent=Math.round(Math.hypot(car.vx,car.vy)*.45);
+ draw();requestAnimationFrame(frame);
+}
+function draw(){
+ const w=innerWidth,h=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
+ if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.fillStyle='#100b25';ctx.fillRect(0,0,w,h);
+ ctx.save();ctx.translate(w/2-car.x,h/2-car.y);
+ const minX=car.x-w/2-100,maxX=car.x+w/2+100,minY=car.y-h/2-100,maxY=car.y+h/2+100;
+ ctx.fillStyle='#242538';
+ for(let x=Math.floor(minX/spacing)*spacing;x<maxX;x+=spacing)ctx.fillRect(x-road/2,minY,road,maxY-minY);
+ for(let y=Math.floor(minY/spacing)*spacing;y<maxY;y+=spacing)ctx.fillRect(minX,y-road/2,maxX-minX,road);
+ ctx.strokeStyle='#ff39a055';ctx.lineWidth=2;
+ for(let x=Math.floor(minX/spacing)*spacing;x<maxX;x+=spacing){ctx.strokeRect(x+road/2+5,minY,spacing-road-10,maxY-minY)}
+ for(let y=Math.floor(minY/spacing)*spacing;y<maxY;y+=spacing){ctx.beginPath();ctx.moveTo(minX,y+road/2+5);ctx.lineTo(maxX,y+road/2+5);ctx.stroke()}
+ ctx.strokeStyle='#56eaff88';ctx.setLineDash([12,12]);
+ for(let x=Math.floor(minX/spacing)*spacing;x<maxX;x+=spacing){ctx.beginPath();ctx.moveTo(x,minY);ctx.lineTo(x,maxY);ctx.stroke()}
+ for(let y=Math.floor(minY/spacing)*spacing;y<maxY;y+=spacing){ctx.beginPath();ctx.moveTo(minX,y);ctx.lineTo(maxX,y);ctx.stroke()}
+ ctx.setLineDash([]);
+ for(let x=Math.floor(minX/spacing)*spacing;x<maxX;x+=spacing)for(let y=Math.floor(minY/spacing)*spacing;y<maxY;y+=spacing){
+ const bx=x+road/2+15,by=y+road/2+15;
+ ctx.fillStyle='#211743';ctx.fillRect(bx,by,spacing-road-30,spacing-road-30);
+ for(let a=8;a<spacing-road-35;a+=23)for(let b=8;b<spacing-road-35;b+=23){ctx.fillStyle=((a+b+x+y)/23)%2?'#f34ba2':'#43d6f5';ctx.fillRect(bx+a,by+b,5,5)}
+ }
+ ctx.restore();
+ ctx.save();ctx.translate(w/2,h/2);ctx.rotate(car.angle);
+ ctx.shadowBlur=15;ctx.shadowColor='#ff1688';ctx.fillStyle='#ff1688';ctx.fillRect(-12,-23,24,46);
+ ctx.shadowBlur=0;ctx.fillStyle='#18223c';ctx.fillRect(-8,-10,16,19);
+ ctx.fillStyle='#65f5ff';ctx.fillRect(-9,-23,18,4);ctx.fillStyle='#ff4466';ctx.fillRect(-9,19,18,4);ctx.restore();
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
