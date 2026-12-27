@@ -28,6 +28,7 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           mkdir -p app/src/main/java/com/neonvice/game
+          mkdir -p app/src/main/res/drawable
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -76,8 +77,8 @@ jobs:
                   applicationId 'com.neonvice.game'
                   minSdk 23
                   targetSdk 35
-                  versionCode 1
-                  versionName "0.1"
+                  versionCode 3
+                  versionName "0.3"
               }
           }
           EOF
@@ -85,13 +86,23 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+              <uses-permission
+                  android:name="android.permission.INTERNET"/>
+
+              <uses-feature
+                  android:glEsVersion="0x00020000"
+                  android:required="true"/>
+
               <application
                   android:label="NEON VICE"
+                  android:icon="@drawable/app_icon"
+                  android:hardwareAccelerated="true"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
+                      android:hardwareAccelerated="true"
                       android:screenOrientation="landscape">
 
                       <intent-filter>
@@ -109,22 +120,68 @@ jobs:
 
           import android.app.Activity;
           import android.os.Bundle;
-          import android.webkit.WebView;
+          import android.util.Log;
+          import android.view.View;
+          import android.webkit.ConsoleMessage;
+          import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
+          import android.webkit.WebView;
 
           public class MainActivity extends Activity {
+
+              private WebView game;
 
               @Override
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
 
-                  WebView game = new WebView(this);
+                  game = new WebView(this);
+
+                  game.setLayerType(
+                      View.LAYER_TYPE_HARDWARE,
+                      null
+                  );
 
                   WebSettings settings = game.getSettings();
+
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
+                  settings.setDatabaseEnabled(true);
+                  settings.setAllowFileAccess(true);
+
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+
+                  settings.setCacheMode(
+                      WebSettings.LOAD_DEFAULT
+                  );
+
+                  game.setWebChromeClient(
+                      new WebChromeClient() {
+                          @Override
+                          public boolean onConsoleMessage(
+                              ConsoleMessage message
+                          ) {
+                              Log.d(
+                                  "NEON_VICE",
+                                  message.message()
+                                  + " -- line "
+                                  + message.lineNumber()
+                                  + " of "
+                                  + message.sourceId()
+                              );
+                              return true;
+                          }
+                      }
+                  );
 
                   game.setBackgroundColor(0xFF090515);
+
+                  game.getSettings()
+                      .setSupportZoom(false);
+
+                  game.setOverScrollMode(
+                      View.OVER_SCROLL_NEVER
+                  );
 
                   setContentView(game);
 
@@ -132,7 +189,59 @@ jobs:
                       "file:///android_asset/index.html"
                   );
               }
+
+              @Override
+              protected void onDestroy() {
+                  if (game != null) {
+                      game.destroy();
+                  }
+                  super.onDestroy();
+              }
           }
+          EOF
+
+      - name: Create NEON VICE icon
+        run: |
+          cat > app/src/main/res/drawable/app_icon.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+
+              <path
+                  android:fillColor="#100A25"
+                  android:pathData="M0,0 L108,0 L108,108 L0,108 Z"/>
+
+              <path
+                  android:strokeColor="#8135FF"
+                  android:strokeWidth="2"
+                  android:pathData="M8,70 L100,70"/>
+
+              <path
+                  android:fillColor="#18203E"
+                  android:strokeColor="#00F5FF"
+                  android:strokeWidth="2.5"
+                  android:strokeLineJoin="round"
+                  android:pathData="M12,61 L19,51 L34,46 L45,34 L69,34 L83,46 L96,51 L100,61 L100,69 L12,69 Z"/>
+
+              <path
+                  android:fillColor="#00D9FF"
+                  android:pathData="M39,46 L48,37 L66,37 L76,46 Z"/>
+
+              <path
+                  android:strokeColor="#FF168C"
+                  android:strokeWidth="4"
+                  android:pathData="M17,57 L34,57 M75,57 L93,57"/>
+
+              <path
+                  android:strokeColor="#FF168C"
+                  android:strokeWidth="5"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:pathData="M37,78 L54,96 L71,78"/>
+
+          </vector>
           EOF
 
       - name: Copy NEON VICE game
@@ -143,6 +252,12 @@ jobs:
           }
 
           cp index.html app/src/main/assets/index.html
+
+          for folder in assets models textures audio js css; do
+            if [ -d "$folder" ]; then
+              cp -R "$folder" app/src/main/assets/
+            fi
+          done
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
